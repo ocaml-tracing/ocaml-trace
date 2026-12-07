@@ -147,7 +147,7 @@ open struct
   let add_args (buf : Buffer.t) (args : (string * Trace_core.user_data) list) :
       unit =
     if args <> [] then (
-      raw_string buf {|,"args": {|};
+      raw_string buf {|,"args":{|};
       List.iteri
         (fun i (k, v) ->
           check_key_ k;
@@ -164,11 +164,11 @@ end
 let emit_duration_event ~pid ~tid ~name ~start_ns ~end_ns ~args buf : unit =
   raw_string buf {|{"pid":|};
   add_int buf pid;
-  raw_string buf {|,"cat":"","tid": |};
+  raw_string buf {|,"tid":|};
   add_int buf tid;
-  raw_string buf {|,"dur": |};
+  raw_string buf {|,"dur":|};
   add_us_of_ns buf (end_ns - start_ns);
-  raw_string buf {|,"ts": |};
+  raw_string buf {|,"ts":|};
   add_us_of_ns buf start_ns;
   raw_string buf {|,"name":|};
   str_val buf name;
@@ -182,9 +182,9 @@ let emit_async_ ~ph ~pid ~tid ~name ~trace_id ~ts_ns ~args buf : unit =
   add_int buf pid;
   raw_string buf {|,"cat":"trace","id":|};
   add_int64 buf trace_id;
-  raw_string buf {|,"tid": |};
+  raw_string buf {|,"tid":|};
   add_int buf tid;
-  raw_string buf {|,"ts": |};
+  raw_string buf {|,"ts":|};
   add_us_of_ns buf ts_ns;
   raw_string buf {|,"name":|};
   str_val buf name;
@@ -203,9 +203,9 @@ let emit_end_async ~pid ~tid ~name ~trace_id ~ts_ns ~args buf : unit =
 let emit_instant_event ~pid ~tid ~name ~ts_ns ~args buf : unit =
   raw_string buf {|{"pid":|};
   add_int buf pid;
-  raw_string buf {|,"cat":"","tid": |};
+  raw_string buf {|,"tid":|};
   add_int buf tid;
-  raw_string buf {|,"ts": |};
+  raw_string buf {|,"ts":|};
   add_us_of_ns buf ts_ns;
   raw_string buf {|,"name":|};
   str_val buf name;
@@ -216,7 +216,7 @@ let emit_instant_event ~pid ~tid ~name ~ts_ns ~args buf : unit =
 let emit_name_thread ~pid ~tid ~name buf : unit =
   raw_string buf {|{"pid":|};
   add_int buf pid;
-  raw_string buf {|,"tid": |};
+  raw_string buf {|,"tid":|};
   add_int buf tid;
   raw_string buf {|,"name":"thread_name","ph":"M"|};
   add_args buf [ "name", `String name ];
@@ -232,7 +232,7 @@ let emit_process_sort_index ~pid i buf : unit =
 let emit_thread_sort_index ~pid ~tid i buf : unit =
   raw_string buf {|{"pid":|};
   add_int buf pid;
-  raw_string buf {|,"tid": |};
+  raw_string buf {|,"tid":|};
   add_int buf tid;
   raw_string buf {|,"name":"thread_sort_index","ph":"M"|};
   add_args buf [ "sort_index", `Int i ];

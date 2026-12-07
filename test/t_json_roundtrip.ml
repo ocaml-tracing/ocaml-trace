@@ -193,7 +193,6 @@ let rand_event (buf : Buffer.t) : json =
       (with_args
          [
            "pid", num pid;
-           "cat", String "";
            "tid", num tid;
            "dur", us (end_ns - start_ns);
            "ts", us start_ns;
@@ -233,7 +232,6 @@ let rand_event (buf : Buffer.t) : json =
       (with_args
          [
            "pid", num pid;
-           "cat", String "";
            "tid", num tid;
            "ts", us ts_ns;
            "name", String name;
