@@ -4,8 +4,8 @@
    Variants of "emit a duration event":
    - [printf_old]: pre-optimisation writer (copied): %.2f floats, per-char
      closure in string escaping, Printf everywhere
-   - [writer]: current [Trace_tef.Writer] (int ns, fractional µs, still Printf)
-   - [hand]: prototype with hand-written int printing and no Printf
+   - [writer]: current [Trace_tef.Writer] (int ns, hand-written emitters)
+   - [hand]: the prototype [writer] was based on, kept as a reference
 
 
   NOTE: this is pure claude vibe, yep *)

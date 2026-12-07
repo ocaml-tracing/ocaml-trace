@@ -7,6 +7,7 @@ open struct
     c = '"' || c = '\\' || Char.code c < 0x20 || Char.code c >= 0x80
 
   let[@inline] needs_escape c = c = '"' || c = '\\' || Char.code c < 0x20
+  let hex_digits = "0123456789abcdef"
 
   (* TODO: use [String.for_all] when min OCaml version is >= 4.13 *)
   let[@inline] string_for_all_ f (s : string) : bool =
@@ -40,7 +41,9 @@ let str_val (buf : Buffer.t) (s : string) =
         | '\r' -> raw_string buf {|\r|}
         | '\t' -> raw_string buf {|\t|}
         | _ when Char.code c < 0x20 ->
-          Printf.bprintf buf {|\u%04x|} (Char.code c)
+          raw_string buf {|\u00|};
+          char buf hex_digits.[Char.code c lsr 4];
+          char buf hex_digits.[Char.code c land 0xf]
         | _ -> char buf c);
         incr i
       )
@@ -58,32 +61,53 @@ let check_key_ (k : string) : unit =
     invalid_arg
       (Printf.sprintf "trace-tef: invalid character in argument key %S" k)
 
-let pp_user_data_ (out : Buffer.t) : Trace_core.user_data -> unit = function
-  | `None -> raw_string out "null"
-  | `Int i -> Printf.bprintf out "%d" i
-  | `Bool b -> Printf.bprintf out "%b" b
-  | `String s -> str_val out s
-  | `Float f -> Printf.bprintf out "%g" f
-
-(* emit args, if not empty. [ppv] is used to print values. *)
-let emit_args_o_ ppv (out : Buffer.t) args : unit =
-  if args <> [] then (
-    Printf.bprintf out {json|,"args": {|json};
-    List.iteri
-      (fun i (n, value) ->
-        check_key_ n;
-        if i > 0 then raw_string out ",";
-        Printf.bprintf out {json|"%s":%a|json} n ppv value)
-      args;
-    char out '}'
-  )
-
+(* manual printers for json, to avoid the overhead of printf/bprintf
+   (and still avoid a full json dependency) :-).
+*)
 open struct
   let[@inline] digit buf d = char buf (Char.unsafe_chr (Char.code '0' + d))
 
+  (** Custom decimal writer, to avoid allocating a string *)
+  let add_int (buf : Buffer.t) (n : int) : unit =
+    if n >= 0 && n < 10 then
+      (* fast path: single digit *)
+      digit buf n
+    else if n = min_int then
+      (* [-min_int] overflows *)
+      raw_string buf (string_of_int n)
+    else (
+      let n =
+        if n < 0 then (
+          char buf '-';
+          -n
+        ) else
+          n
+      in
+      let p = ref 1 in
+      (* written this way to avoid overflow *)
+      while !p <= n / 10 do
+        p := !p * 10
+      done;
+      let n = ref n in
+      while !p > 0 do
+        let d = !n / !p in
+        digit buf d;
+        n := !n - (d * !p);
+        p := !p / 10
+      done
+    )
+
+  let add_int64 (buf : Buffer.t) (n : int64) : unit =
+    let i = Int64.to_int n in
+    if Int64.equal (Int64.of_int i) n then
+      add_int buf i
+    else
+      (* doesn't fit in an [int] (e.g. 32 bits platforms or over 2^62-1) *)
+      raw_string buf (Int64.to_string n)
+
   (* print [ns] nanoseconds as microseconds, keeping sub-µs digits:
      [1500] -> [1.5], [2000] -> [2], [3] -> [0.003]. *)
-  let us_of_ns (buf : Buffer.t) (ns : int) : unit =
+  let add_us_of_ns (buf : Buffer.t) (ns : int) : unit =
     let ns =
       if ns < 0 then (
         char buf '-';
@@ -92,7 +116,7 @@ open struct
         ns
     in
     let us = ns / 1000 in
-    Buffer.add_string buf (string_of_int us);
+    add_int buf us;
     let frac = ns - (us * 1000) in
     if frac <> 0 then (
       char buf '.';
@@ -106,66 +130,128 @@ open struct
         if d3 <> 0 then digit buf d3
       )
     )
+
+  let add_user_data (buf : Buffer.t) : Trace_core.user_data -> unit = function
+    | `None -> raw_string buf "null"
+    | `Int i -> add_int buf i
+    | `Bool b ->
+      raw_string buf
+        (if b then
+           "true"
+         else
+           "false")
+    | `String s -> str_val buf s
+    | `Float f -> Printf.bprintf buf "%g" f
+
+  (* [,"args": {...}], if [args] is not empty *)
+  let add_args (buf : Buffer.t) (args : (string * Trace_core.user_data) list) :
+      unit =
+    if args <> [] then (
+      raw_string buf {|,"args": {|};
+      List.iteri
+        (fun i (k, v) ->
+          check_key_ k;
+          if i > 0 then char buf ',';
+          char buf '"';
+          raw_string buf k;
+          raw_string buf {|":|};
+          add_user_data buf v)
+        args;
+      char buf '}'
+    )
 end
 
 let emit_duration_event ~pid ~tid ~name ~start_ns ~end_ns ~args buf : unit =
-  let dur = end_ns - start_ns in
-  let ts = start_ns in
+  raw_string buf {|{"pid":|};
+  add_int buf pid;
+  raw_string buf {|,"cat":"","tid": |};
+  add_int buf tid;
+  raw_string buf {|,"dur": |};
+  add_us_of_ns buf (end_ns - start_ns);
+  raw_string buf {|,"ts": |};
+  add_us_of_ns buf start_ns;
+  raw_string buf {|,"name":|};
+  str_val buf name;
+  raw_string buf {|,"ph":"X"|};
+  add_args buf args;
+  char buf '}'
 
-  Printf.bprintf buf
-    {json|{"pid":%d,"cat":"","tid": %d,"dur": %a,"ts": %a,"name":%a,"ph":"X"%a}|json}
-    pid tid us_of_ns dur us_of_ns ts str_val name
-    (emit_args_o_ pp_user_data_)
-    args
+(* shared by begin/end async events *)
+let emit_async_ ~ph ~pid ~tid ~name ~trace_id ~ts_ns ~args buf : unit =
+  raw_string buf {|{"pid":|};
+  add_int buf pid;
+  raw_string buf {|,"cat":"trace","id":|};
+  add_int64 buf trace_id;
+  raw_string buf {|,"tid": |};
+  add_int buf tid;
+  raw_string buf {|,"ts": |};
+  add_us_of_ns buf ts_ns;
+  raw_string buf {|,"name":|};
+  str_val buf name;
+  raw_string buf {|,"ph":"|};
+  char buf ph;
+  char buf '"';
+  add_args buf args;
+  char buf '}'
 
-let emit_begin_async ~pid ~tid ~name ~trace_id ~ts_ns ~args buf =
-  Printf.bprintf buf
-    {json|{"pid":%d,"cat":"trace","id":%Ld,"tid": %d,"ts": %a,"name":%a,"ph":"%c"%a}|json}
-    pid trace_id tid us_of_ns ts_ns str_val name 'b'
-    (emit_args_o_ pp_user_data_)
-    args
+let emit_begin_async ~pid ~tid ~name ~trace_id ~ts_ns ~args buf : unit =
+  emit_async_ ~ph:'b' ~pid ~tid ~name ~trace_id ~ts_ns ~args buf
 
-let emit_end_async ~pid ~tid ~name ~(trace_id : int64) ~ts_ns ~args buf : unit =
-  Printf.bprintf buf
-    {json|{"pid":%d,"cat":"trace","id":%Ld,"tid": %d,"ts": %a,"name":%a,"ph":"%c"%a}|json}
-    pid trace_id tid us_of_ns ts_ns str_val name 'e'
-    (emit_args_o_ pp_user_data_)
-    args
+let emit_end_async ~pid ~tid ~name ~trace_id ~ts_ns ~args buf : unit =
+  emit_async_ ~ph:'e' ~pid ~tid ~name ~trace_id ~ts_ns ~args buf
 
 let emit_instant_event ~pid ~tid ~name ~ts_ns ~args buf : unit =
-  Printf.bprintf buf
-    {json|{"pid":%d,"cat":"","tid": %d,"ts": %a,"name":%a,"ph":"I"%a}|json} pid
-    tid us_of_ns ts_ns str_val name
-    (emit_args_o_ pp_user_data_)
-    args
+  raw_string buf {|{"pid":|};
+  add_int buf pid;
+  raw_string buf {|,"cat":"","tid": |};
+  add_int buf tid;
+  raw_string buf {|,"ts": |};
+  add_us_of_ns buf ts_ns;
+  raw_string buf {|,"name":|};
+  str_val buf name;
+  raw_string buf {|,"ph":"I"|};
+  add_args buf args;
+  char buf '}'
 
 let emit_name_thread ~pid ~tid ~name buf : unit =
-  Printf.bprintf buf
-    {json|{"pid":%d,"tid": %d,"name":"thread_name","ph":"M"%a}|json} pid tid
-    (emit_args_o_ pp_user_data_)
-    [ "name", `String name ]
+  raw_string buf {|{"pid":|};
+  add_int buf pid;
+  raw_string buf {|,"tid": |};
+  add_int buf tid;
+  raw_string buf {|,"name":"thread_name","ph":"M"|};
+  add_args buf [ "name", `String name ];
+  char buf '}'
 
 let emit_process_sort_index ~pid i buf : unit =
-  Printf.bprintf buf
-    {json|{"pid":%d,"name":"process_sort_index","ph":"M"%a}|json} pid
-    (emit_args_o_ pp_user_data_)
-    [ "sort_index", `Int i ]
+  raw_string buf {|{"pid":|};
+  add_int buf pid;
+  raw_string buf {|,"name":"process_sort_index","ph":"M"|};
+  add_args buf [ "sort_index", `Int i ];
+  char buf '}'
 
 let emit_thread_sort_index ~pid ~tid i buf : unit =
-  Printf.bprintf buf
-    {json|{"pid":%d,"tid": %d,"name":"thread_sort_index","ph":"M"%a}|json} pid
-    tid
-    (emit_args_o_ pp_user_data_)
-    [ "sort_index", `Int i ]
+  raw_string buf {|{"pid":|};
+  add_int buf pid;
+  raw_string buf {|,"tid": |};
+  add_int buf tid;
+  raw_string buf {|,"name":"thread_sort_index","ph":"M"|};
+  add_args buf [ "sort_index", `Int i ];
+  char buf '}'
 
 let emit_name_process ~pid ~name buf : unit =
-  Printf.bprintf buf {json|{"pid":%d,"name":"process_name","ph":"M"%a}|json} pid
-    (emit_args_o_ pp_user_data_)
-    [ "name", `String name ]
+  raw_string buf {|{"pid":|};
+  add_int buf pid;
+  raw_string buf {|,"name":"process_name","ph":"M"|};
+  add_args buf [ "name", `String name ];
+  char buf '}'
 
 let emit_counter ~pid ~tid ~name ~ts_ns buf f : unit =
-  Printf.bprintf buf
-    {json|{"pid":%d,"tid":%d,"ts":%a,"name":"c","ph":"C"%a}|json} pid tid
-    us_of_ns ts_ns
-    (emit_args_o_ pp_user_data_)
-    [ name, `Float f ]
+  raw_string buf {|{"pid":|};
+  add_int buf pid;
+  raw_string buf {|,"tid":|};
+  add_int buf tid;
+  raw_string buf {|,"ts":|};
+  add_us_of_ns buf ts_ns;
+  raw_string buf {|,"name":"c","ph":"C"|};
+  add_args buf [ name, `Float f ];
+  char buf '}'
