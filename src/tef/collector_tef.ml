@@ -85,21 +85,18 @@ open struct
 
   let exit_span (self : st) sp =
     let end_ns = now_ns () in
-
-    let@ buf = Trace_util.Rpool.with_ self.buf_pool in
-    let did_write =
-      match sp with
-      | Span_tef_sync { name; pid; tid; args; start_ns } ->
-        (* emit full event *)
-        Writer.emit_duration_event buf ~pid ~tid ~name ~start_ns ~end_ns ~args;
-        true
-      | Span_tef_async { name; trace_id; pid; tid; args } ->
-        Writer.emit_end_async buf ~pid ~tid ~name ~trace_id ~ts_ns:end_ns ~args;
-        true
-      | _ -> false
-    in
-
-    if did_write then self.exporter.on_json buf
+    (* only grab a buffer for spans we know how to emit *)
+    match sp with
+    | Span_tef_sync { name; pid; tid; args; start_ns } ->
+      let@ buf = Trace_util.Rpool.with_ self.buf_pool in
+      (* emit full event *)
+      Writer.emit_duration_event buf ~pid ~tid ~name ~start_ns ~end_ns ~args;
+      self.exporter.on_json buf
+    | Span_tef_async { name; trace_id; pid; tid; args } ->
+      let@ buf = Trace_util.Rpool.with_ self.buf_pool in
+      Writer.emit_end_async buf ~pid ~tid ~name ~trace_id ~ts_ns:end_ns ~args;
+      self.exporter.on_json buf
+    | _ -> ()
 
   let message (self : st) ~level:_ ~params:_ ~data ~span:_ msg : unit =
     let tid = Trace_util.Mock_.get_tid () in
