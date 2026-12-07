@@ -3,3 +3,4 @@ before any span: none
 in outer: outer
 in inner: inner
 after inner exits: outer
+after outer exits: none

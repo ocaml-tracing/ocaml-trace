@@ -3,7 +3,12 @@ open Trace_core
 let k_span : span Thread_local_storage.t = Thread_local_storage.create ()
 
 open struct
-  let get_current_span () = Thread_local_storage.get_opt k_span
+  (* [k_span] can't be unset, so leaving the outermost span stores
+     [dummy_span] in it, which means "no current span". *)
+  let get_current_span () =
+    match Thread_local_storage.get_opt k_span with
+    | Some sp when sp != Collector.dummy_span -> Some sp
+    | _ -> None
 
   let with_current_span_set_to () span f =
     let prev_span =
