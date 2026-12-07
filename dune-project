@@ -74,6 +74,7 @@
   (mtime
    (>= 2.0))
   base-unix
+  (jsonm :with-test)
   dune)
  (tags
   (trace tracing catapult TEF chrome-format chrome-trace json)))

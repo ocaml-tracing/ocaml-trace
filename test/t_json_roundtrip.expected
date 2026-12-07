@@ -1,0 +1,2 @@
+20000 random events round-trip through jsonm
+20000 events with random bytes parse as JSON

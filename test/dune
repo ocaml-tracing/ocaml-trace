@@ -39,3 +39,11 @@
  (enabled_if
   (>= %{ocaml_version} 4.14))
  (libraries trace-tef))
+
+(test
+ (name t_json_roundtrip)
+ (package trace-tef)
+ (modules t_json_roundtrip)
+ (enabled_if
+  (>= %{ocaml_version} 4.14))
+ (libraries trace-tef jsonm))
