@@ -131,6 +131,21 @@ open struct
       )
     )
 
+  (* Shortest of [%.15g] / [%.17g] that reads back as [f] (17 significant
+     digits always do). JSON has no nan/infinity, so those become [null]. *)
+  let add_float (buf : Buffer.t) (f : float) : unit =
+    if Float.is_finite f then (
+      let s = Printf.sprintf "%.15g" f in
+      let s =
+        if Float.equal (float_of_string s) f then
+          s
+        else
+          Printf.sprintf "%.17g" f
+      in
+      raw_string buf s
+    ) else
+      raw_string buf "null"
+
   let add_user_data (buf : Buffer.t) : Trace_core.user_data -> unit = function
     | `None -> raw_string buf "null"
     | `Int i -> add_int buf i
@@ -141,7 +156,7 @@ open struct
          else
            "false")
     | `String s -> str_val buf s
-    | `Float f -> Printf.bprintf buf "%g" f
+    | `Float f -> add_float buf f
 
   (* [,"args": {...}], if [args] is not empty *)
   let add_args (buf : Buffer.t) (args : (string * Trace_core.user_data) list) :

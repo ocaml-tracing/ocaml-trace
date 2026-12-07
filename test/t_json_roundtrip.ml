@@ -139,13 +139,35 @@ let rand_key i : string =
   Printf.sprintf "%s%d" (Buffer.contents b) i
 
 (* what the writer prints for floats, as read back *)
-let float_as_printed f = float_of_string (Printf.sprintf "%g" f)
+let float_as_printed f =
+  if Float.is_finite f then
+    Float f
+  else
+    Null
+
+let special_floats =
+  [|
+    nan;
+    infinity;
+    neg_infinity;
+    0.;
+    -0.;
+    max_float;
+    -.max_float;
+    min_float;
+    epsilon_float;
+    5e-324 (* smallest subnormal *);
+    0.1;
+    1. /. 3.;
+  |]
 
 let rand_float () : float =
-  match Random.int 3 with
+  match Random.int 5 with
   | 0 -> float (rand_int ())
   | 1 -> Random.float 1.
-  | _ -> Random.float 1e30 -. 5e29
+  | 2 -> Random.float 1e30 -. 5e29
+  | 3 -> special_floats.(Random.int (Array.length special_floats))
+  | _ -> Int64.float_of_bits (Random.bits64 ())
 
 let rand_args () : (string * Trace_core.user_data) list * json =
   let l =
@@ -164,7 +186,7 @@ let rand_args () : (string * Trace_core.user_data) list * json =
           k, `String s, String s
         | _ ->
           let f = rand_float () in
-          k, `Float f, Float (float_as_printed f))
+          k, `Float f, float_as_printed f)
   in
   List.map (fun (k, v, _) -> k, v) l, Obj (List.map (fun (k, _, j) -> k, j) l)
 
@@ -289,7 +311,7 @@ let rand_event (buf : Buffer.t) : json =
         "ts", us ts_ns;
         "name", String "c";
         "ph", String "C";
-        "args", Obj [ key, Float (float_as_printed f) ];
+        "args", Obj [ key, float_as_printed f ];
       ]
 
 let n_events = 20_000
