@@ -29,7 +29,8 @@ jobs:
       - run: opam exec -- dune build '@install' -p trace
 
       # install all packages
-      - run: opam install -t trace trace-tef trace-fuchsia --deps-only
+      # use the local opam files, not the published packages (e.g. for jsonm)
+      - run: opam install -t ./trace.opam ./trace-tef.opam ./trace-fuchsia.opam --deps-only
       - run: opam install ppx_trace --deps-only
         if: ${{ !contains(matrix.container, 'ci-4.08') }}
       - run: opam exec -- dune build '@install' -p trace,trace-tef,trace-fuchsia
