@@ -21,3 +21,8 @@
  (name bench_fuchsia_write)
  (modules bench_fuchsia_write)
  (libraries benchmark trace-fuchsia))
+
+(executable
+ (name bench_tef_writer)
+ (modules bench_tef_writer)
+ (libraries trace.core trace-tef unix))
