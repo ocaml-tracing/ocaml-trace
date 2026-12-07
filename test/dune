@@ -31,3 +31,11 @@
  (package trace-tef)
  (modules t_exporter)
  (libraries trace-tef))
+
+(test
+ (name t_utf8)
+ (package trace-tef)
+ (modules t_utf8)
+ (enabled_if
+  (>= %{ocaml_version} 4.14))
+ (libraries trace-tef))

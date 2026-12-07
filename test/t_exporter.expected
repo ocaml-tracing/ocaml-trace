@@ -1,3 +1,6 @@
 []
 [{"a":1}]
 [{"a":1}]
+invalid_arg
+{"pid":1,"cat":"","tid": 1,"ts": 0,"name":"plain","ph":"I"}
+{"pid":1,"cat":"","tid": 1,"ts": 0,"name":"q\"b\\n\n\t\u0001","ph":"I"}

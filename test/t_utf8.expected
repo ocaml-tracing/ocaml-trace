@@ -1,0 +1,8 @@
+{"pid":1,"cat":"","tid": 1,"ts": 0,"name":"café € 😀","ph":"I"}
+{"pid":1,"cat":"","tid": 1,"ts": 0,"name":"a�b","ph":"I"}
+{"pid":1,"cat":"","tid": 1,"ts": 0,"name":"trunc�","ph":"I"}
+{"pid":1,"cat":"","tid": 1,"ts": 0,"name":"over��","ph":"I"}
+{"pid":1,"cat":"","tid": 1,"ts": 0,"name":"surr���","ph":"I"}
+{"pid":1,"cat":"","tid": 1,"ts": 0,"name":"big����","ph":"I"}
+{"pid":1,"cat":"","tid": 1,"ts": 0,"name":"x","ph":"I","args": {"clé":1}}
+invalid_arg

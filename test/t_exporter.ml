@@ -33,4 +33,23 @@ let () =
   let ic = open_in file in
   print_endline (input_line ic);
   close_in ic;
-  Sys.remove file
+  Sys.remove file;
+
+  (* keys that need escaping are rejected *)
+  let b = Buffer.create 16 in
+  try
+    Trace_tef.Writer.emit_instant_event ~pid:1 ~tid:1 ~name:"x" ~ts_ns:0
+      ~args:[ "bad\"key", `Int 1 ]
+      b
+  with Invalid_argument _ -> print_endline "invalid_arg"
+
+let () =
+  (* string escaping *)
+  let show s =
+    let b = Buffer.create 16 in
+    Trace_tef.Writer.emit_instant_event ~pid:1 ~tid:1 ~name:s ~ts_ns:0 ~args:[]
+      b;
+    print_endline (Buffer.contents b)
+  in
+  show "plain";
+  show "q\"b\\n\n\t\001"

@@ -1,23 +1,62 @@
 let char = Buffer.add_char
 let raw_string = Buffer.add_string
 
+open struct
+  (* does this byte need escaping (or utf8 handling)? *)
+  let[@inline] special_char c =
+    c = '"' || c = '\\' || Char.code c < 0x20 || Char.code c >= 0x80
+
+  let[@inline] needs_escape c = c = '"' || c = '\\' || Char.code c < 0x20
+
+  (* TODO: use [String.for_all] when min OCaml version is >= 4.13 *)
+  let[@inline] string_for_all_ f (s : string) : bool =
+    try
+      for i = 0 to String.length s - 1 do
+        let c = String.unsafe_get s i in
+        if not (f c) then raise_notrace Exit
+      done;
+      true
+    with Exit -> false
+end
+
+(* Emit [s] as a JSON string. *)
 let str_val (buf : Buffer.t) (s : string) =
   char buf '"';
-  let encode_char c =
-    match c with
-    | '"' -> raw_string buf {|\"|}
-    | '\\' -> raw_string buf {|\\|}
-    | '\n' -> raw_string buf {|\n|}
-    | '\b' -> raw_string buf {|\b|}
-    | '\r' -> raw_string buf {|\r|}
-    | '\t' -> raw_string buf {|\t|}
-    | _ when Char.code c <= 0x1f ->
-      raw_string buf {|\u00|};
-      Printf.bprintf buf "%02x" (Char.code c)
-    | c -> char buf c
-  in
-  String.iter encode_char s;
+  if string_for_all_ (fun c -> not (special_char c)) s then
+    (* fast path: plain ASCII *)
+    raw_string buf s
+  else (
+    let i = ref 0 in
+    while !i < String.length s do
+      let c = String.unsafe_get s !i in
+      if Char.code c >= 0x80 then
+        i := !i + Utf8_helper.add_char_at buf s !i
+      else (
+        (match c with
+        | '"' -> raw_string buf {|\"|}
+        | '\\' -> raw_string buf {|\\|}
+        | '\n' -> raw_string buf {|\n|}
+        | '\b' -> raw_string buf {|\b|}
+        | '\r' -> raw_string buf {|\r|}
+        | '\t' -> raw_string buf {|\t|}
+        | _ when Char.code c < 0x20 ->
+          Printf.bprintf buf {|\u%04x|} (Char.code c)
+        | _ -> char buf c);
+        incr i
+      )
+    done
+  );
   char buf '"'
+
+(* keys are emitted verbatim, so they must not need escaping *)
+let check_key_ (k : string) : unit =
+  if
+    not
+      (string_for_all_ (fun c -> not (needs_escape c)) k
+      && Utf8_helper.is_valid_utf_8 k)
+  then
+    invalid_arg
+      (Printf.sprintf "trace-tef: invalid character in argument key %S" k)
 
 let pp_user_data_ (out : Buffer.t) : Trace_core.user_data -> unit = function
   | `None -> raw_string out "null"
@@ -32,6 +71,7 @@ let emit_args_o_ ppv (out : Buffer.t) args : unit =
     Printf.bprintf out {json|,"args": {|json};
     List.iteri
       (fun i (n, value) ->
+        check_key_ n;
         if i > 0 then raw_string out ",";
         Printf.bprintf out {json|"%s":%a|json} n ppv value)
       args;
