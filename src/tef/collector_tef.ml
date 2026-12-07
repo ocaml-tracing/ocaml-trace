@@ -12,8 +12,7 @@ module Buf_pool = struct
 end
 
 open struct
-  let[@inline] time_us_of_time_ns (t : int64) : float =
-    Int64.div t 1_000L |> Int64.to_float
+  let[@inline] now_ns () : int = Int64.to_int (Trace_util.Mock_.now_ns ())
 end
 
 type t = {
@@ -62,13 +61,13 @@ open struct
 
   let enter_span (self : st) ~__FUNCTION__ ~__FILE__ ~__LINE__ ~level:_ ~params
       ~data ~parent name : span =
-    let start_us = time_us_of_time_ns @@ Trace_util.Mock_.now_ns () in
+    let start_ns = now_ns () in
     let flavor = flavor_of_params params in
 
     let pid = self.pid in
     let tid = Trace_util.Mock_.get_tid () in
     match flavor with
-    | `Sync -> Span_tef_sync { name; pid; tid; args = data; start_us }
+    | `Sync -> Span_tef_sync { name; pid; tid; args = data; start_ns }
     | `Async ->
       let trace_id =
         match parent with
@@ -78,26 +77,24 @@ open struct
       let data = add_fun_name_ __FUNCTION__ data in
 
       (let@ buf = Trace_util.Rpool.with_ self.buf_pool in
-       Writer.emit_begin_async buf ~name ~pid ~tid ~trace_id ~ts:start_us
+       Writer.emit_begin_async buf ~name ~pid ~tid ~trace_id ~ts_ns:start_ns
          ~args:data;
        self.exporter.on_json buf);
 
       Span_tef_async { pid; tid; trace_id; name; args = data }
 
   let exit_span (self : st) sp =
-    let end_time_us = time_us_of_time_ns @@ Trace_util.Mock_.now_ns () in
+    let end_ns = now_ns () in
 
     let@ buf = Trace_util.Rpool.with_ self.buf_pool in
     let did_write =
       match sp with
-      | Span_tef_sync { name; pid; tid; args; start_us } ->
+      | Span_tef_sync { name; pid; tid; args; start_ns } ->
         (* emit full event *)
-        Writer.emit_duration_event buf ~pid ~tid ~name ~start:start_us
-          ~end_:end_time_us ~args;
+        Writer.emit_duration_event buf ~pid ~tid ~name ~start_ns ~end_ns ~args;
         true
       | Span_tef_async { name; trace_id; pid; tid; args } ->
-        Writer.emit_end_async buf ~pid ~tid ~name ~trace_id ~ts:end_time_us
-          ~args;
+        Writer.emit_end_async buf ~pid ~tid ~name ~trace_id ~ts_ns:end_ns ~args;
         true
       | _ -> false
     in
@@ -106,17 +103,16 @@ open struct
 
   let message (self : st) ~level:_ ~params:_ ~data ~span:_ msg : unit =
     let tid = Trace_util.Mock_.get_tid () in
-    let time_us = time_us_of_time_ns @@ Trace_util.Mock_.now_ns () in
+    let ts_ns = now_ns () in
     let@ buf = Trace_util.Rpool.with_ self.buf_pool in
-    Writer.emit_instant_event buf ~pid:self.pid ~tid ~name:msg ~ts:time_us
-      ~args:data;
+    Writer.emit_instant_event buf ~pid:self.pid ~tid ~name:msg ~ts_ns ~args:data;
     self.exporter.on_json buf
 
   let counter_float (self : st) ~params:_ ~data:_ name n : unit =
     let tid = Trace_util.Mock_.get_tid () in
-    let time_us = time_us_of_time_ns @@ Trace_util.Mock_.now_ns () in
+    let ts_ns = now_ns () in
     let@ buf = Trace_util.Rpool.with_ self.buf_pool in
-    Writer.emit_counter buf ~pid:self.pid ~name ~tid ~ts:time_us n;
+    Writer.emit_counter buf ~pid:self.pid ~name ~tid ~ts_ns n;
     self.exporter.on_json buf
 
   let metric (self : st) ~level:_ ~params ~data name m : unit =

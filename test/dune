@@ -5,6 +5,12 @@
  (libraries trace trace-tef))
 
 (test
+ (name t_frac)
+ (package trace-tef)
+ (modules t_frac)
+ (libraries trace trace.util trace-tef))
+
+(test
  (name t2)
  (package ppx_trace)
  (modules t2)

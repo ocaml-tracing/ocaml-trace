@@ -38,34 +38,64 @@ let emit_args_o_ ppv (out : Buffer.t) args : unit =
     char out '}'
   )
 
-let emit_duration_event ~pid ~tid ~name ~start ~end_ ~args buf : unit =
-  let dur = end_ -. start in
-  let ts = start in
+open struct
+  let[@inline] digit buf d = char buf (Char.unsafe_chr (Char.code '0' + d))
+
+  (* print [ns] nanoseconds as microseconds, keeping sub-µs digits:
+     [1500] -> [1.5], [2000] -> [2], [3] -> [0.003]. *)
+  let us_of_ns (buf : Buffer.t) (ns : int) : unit =
+    let ns =
+      if ns < 0 then (
+        char buf '-';
+        -ns
+      ) else
+        ns
+    in
+    let us = ns / 1000 in
+    Buffer.add_string buf (string_of_int us);
+    let frac = ns - (us * 1000) in
+    if frac <> 0 then (
+      char buf '.';
+      let d1 = frac / 100 in
+      digit buf d1;
+      let frac = frac - (d1 * 100) in
+      if frac <> 0 then (
+        let d2 = frac / 10 in
+        digit buf d2;
+        let d3 = frac - (d2 * 10) in
+        if d3 <> 0 then digit buf d3
+      )
+    )
+end
+
+let emit_duration_event ~pid ~tid ~name ~start_ns ~end_ns ~args buf : unit =
+  let dur = end_ns - start_ns in
+  let ts = start_ns in
 
   Printf.bprintf buf
-    {json|{"pid":%d,"cat":"","tid": %d,"dur": %.2f,"ts": %.2f,"name":%a,"ph":"X"%a}|json}
-    pid tid dur ts str_val name
+    {json|{"pid":%d,"cat":"","tid": %d,"dur": %a,"ts": %a,"name":%a,"ph":"X"%a}|json}
+    pid tid us_of_ns dur us_of_ns ts str_val name
     (emit_args_o_ pp_user_data_)
     args
 
-let emit_begin_async ~pid ~tid ~name ~trace_id ~ts ~args buf =
+let emit_begin_async ~pid ~tid ~name ~trace_id ~ts_ns ~args buf =
   Printf.bprintf buf
-    {json|{"pid":%d,"cat":"trace","id":%Ld,"tid": %d,"ts": %.2f,"name":%a,"ph":"%c"%a}|json}
-    pid trace_id tid ts str_val name 'b'
+    {json|{"pid":%d,"cat":"trace","id":%Ld,"tid": %d,"ts": %a,"name":%a,"ph":"%c"%a}|json}
+    pid trace_id tid us_of_ns ts_ns str_val name 'b'
     (emit_args_o_ pp_user_data_)
     args
 
-let emit_end_async ~pid ~tid ~name ~(trace_id : int64) ~ts ~args buf : unit =
+let emit_end_async ~pid ~tid ~name ~(trace_id : int64) ~ts_ns ~args buf : unit =
   Printf.bprintf buf
-    {json|{"pid":%d,"cat":"trace","id":%Ld,"tid": %d,"ts": %.2f,"name":%a,"ph":"%c"%a}|json}
-    pid trace_id tid ts str_val name 'e'
+    {json|{"pid":%d,"cat":"trace","id":%Ld,"tid": %d,"ts": %a,"name":%a,"ph":"%c"%a}|json}
+    pid trace_id tid us_of_ns ts_ns str_val name 'e'
     (emit_args_o_ pp_user_data_)
     args
 
-let emit_instant_event ~pid ~tid ~name ~ts ~args buf : unit =
+let emit_instant_event ~pid ~tid ~name ~ts_ns ~args buf : unit =
   Printf.bprintf buf
-    {json|{"pid":%d,"cat":"","tid": %d,"ts": %.2f,"name":%a,"ph":"I"%a}|json}
-    pid tid ts str_val name
+    {json|{"pid":%d,"cat":"","tid": %d,"ts": %a,"name":%a,"ph":"I"%a}|json} pid
+    tid us_of_ns ts_ns str_val name
     (emit_args_o_ pp_user_data_)
     args
 
@@ -93,8 +123,9 @@ let emit_name_process ~pid ~name buf : unit =
     (emit_args_o_ pp_user_data_)
     [ "name", `String name ]
 
-let emit_counter ~pid ~tid ~name ~ts buf f : unit =
+let emit_counter ~pid ~tid ~name ~ts_ns buf f : unit =
   Printf.bprintf buf
-    {json|{"pid":%d,"tid":%d,"ts":%.2f,"name":"c","ph":"C"%a}|json} pid tid ts
+    {json|{"pid":%d,"tid":%d,"ts":%a,"name":"c","ph":"C"%a}|json} pid tid
+    us_of_ns ts_ns
     (emit_args_o_ pp_user_data_)
     [ name, `Float f ]

@@ -7,7 +7,7 @@ type Trace_core.span +=
       pid: int;
       tid: int;
       name: string;
-      start_us: float;
+      start_ns: int;  (** nanoseconds *)
       mutable args: (string * Trace_core.user_data) list;
     }
   | Span_tef_async of {

@@ -1,0 +1,5 @@
+[{"pid":2,"cat":"","tid": 3,"dur": 1.25,"ts": 1.5,"name":"a","ph":"X"},
+{"pid":2,"cat":"","tid": 3,"dur": 0.3,"ts": 3.005,"name":"b","ph":"X"},
+{"pid":2,"cat":"","tid": 3,"ts": 10,"name":"m","ph":"I"},
+{"pid":2,"tid":3,"ts":12.345,"name":"c","ph":"C","args": {"c":1}},
+{"pid":2,"cat":"","tid": 3,"dur": 0.02,"ts": 20.01,"name":"d","ph":"X"}]
