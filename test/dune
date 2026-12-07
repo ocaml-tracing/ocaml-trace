@@ -19,3 +19,9 @@
  (preprocess
   (pps ppx_trace))
  (libraries trace trace-runtime-events runtime_events))
+
+(test
+ (name t_exporter)
+ (package trace-tef)
+ (modules t_exporter)
+ (libraries trace-tef))
