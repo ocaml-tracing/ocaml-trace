@@ -152,20 +152,26 @@ let counter_int ?level ?params ?data name n : unit =
 let counter_float ?level ?params ?data name n : unit =
   metric ?level ?params ?data name (Core_ext.Metric_float n)
 
-let setup_collector c : unit =
-  while
-    let cur = A.get collector in
-    match cur with
-    | C_some _ -> invalid_arg "trace: collector already present"
-    | C_none -> not (A.compare_and_set collector cur c)
-  do
-    ()
-  done;
+let setup_collector (c : collector) : unit =
+  let already_present () = invalid_arg "trace: collector already present" in
+  (match A.get collector with
+  | C_some _ -> already_present ()
+  | C_none -> ());
 
-  (* initialize collector *)
-  match c with
+  (* initialize the collector {b before} publishing it, so that no other
+     thread/domain can emit into a collector that isn't ready. *)
+  (match c with
   | C_none -> ()
-  | C_some (st, cb) -> cb.init st
+  | C_some (st, cb) -> cb.init st);
+
+  (* [C_none] is an immediate, so physical equality is what we want here *)
+  if not (A.compare_and_set collector C_none c) then (
+    (* lost a race against another [setup_collector]: undo our init *)
+    (match c with
+    | C_none -> ()
+    | C_some (st, cb) -> cb.shutdown st);
+    already_present ()
+  )
 
 let shutdown () =
   match A.exchange collector C_none with
