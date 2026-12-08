@@ -223,7 +223,13 @@ let rand_event (buf : Buffer.t) : json =
          ]
          a)
   | (1 | 2) as k ->
-    let trace_id = Int64.of_int (rand_nat ()) and ts_ns = rand_nat () in
+    (* any 64 bits, including "negative" ones and small ones *)
+    let trace_id =
+      match Random.int 3 with
+      | 0 -> Int64.of_int (Random.int 20)
+      | _ ->
+        Random.int64 Int64.max_int |> Int64.add (Random.int64 Int64.max_int)
+    and ts_ns = rand_nat () in
     let ((args, _) as a) = rand_args () in
     if k = 1 then
       W.emit_begin_async ~pid ~tid ~name ~trace_id ~ts_ns ~args buf
@@ -234,7 +240,7 @@ let rand_event (buf : Buffer.t) : json =
          [
            "pid", num pid;
            "cat", String "trace";
-           "id", Float (Int64.to_float trace_id);
+           "id", String (Printf.sprintf "0x%Lx" trace_id);
            "tid", num tid;
            "ts", us ts_ns;
            "name", String name;

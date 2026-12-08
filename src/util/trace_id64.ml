@@ -12,23 +12,23 @@ module Gen : sig
 end = struct
   type t = {
     base: int64 option A.t;
-        (** random start, picked on the first [gen] (not in [create]), so
-            that processes forked after [create] still pick different ones *)
+        (** random start, picked on the first [gen] (not in [create]), so that
+            processes forked after [create] still pick different ones *)
     n: int A.t;
   }
 
   let create () = { base = A.make None; n = A.make 0 }
 
   (* Ids from different processes can end up in the same trace (e.g. with
-     tldrs), so they must not all start at 0. Stay below 2^52: JSON readers
-     parse ids as doubles. *)
+     tldrs), so they must not all start at 0. Writers must treat ids as
+     unsigned 64-bit: [gen] may wrap around. *)
   let[@inline never] init_base (self : t) : int64 =
     let b =
       if !Mock_.Inner.mock then
         0L
       else (
         let st = Random.State.make_self_init () in
-        Random.State.int64 st (Int64.shift_left 1L 52)
+        Random.State.int64 st Int64.max_int
       )
     in
     (* if another domain won the race, use its base *)

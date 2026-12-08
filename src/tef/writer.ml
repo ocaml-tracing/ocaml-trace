@@ -97,13 +97,25 @@ open struct
       done
     )
 
-  let add_int64 (buf : Buffer.t) (n : int64) : unit =
-    let i = Int64.to_int n in
-    if Int64.equal (Int64.of_int i) n then
-      add_int buf i
-    else
-      (* doesn't fit in an [int] (e.g. 32 bits platforms or over 2^62-1) *)
-      raw_string buf (Int64.to_string n)
+  (* print [n] as an unsigned 64-bit hex string ["0x..."], like chrome and
+     perfetto do for ids. A string isn't parsed as a double by JSON readers,
+     so all 64 bits survive. *)
+  let add_hex_id (buf : Buffer.t) (n : int64) : unit =
+    raw_string buf {|"0x|};
+    (* index of the highest non-zero nibble *)
+    let top = ref 15 in
+    while
+      !top > 0
+      && Int64.equal 0L
+           (Int64.logand 0xfL (Int64.shift_right_logical n (4 * !top)))
+    do
+      decr top
+    done;
+    for i = !top downto 0 do
+      let d = Int64.to_int (Int64.shift_right_logical n (4 * i)) land 0xf in
+      char buf (String.unsafe_get hex_digits d)
+    done;
+    char buf '"'
 
   (* print [ns] nanoseconds as microseconds, keeping sub-µs digits:
      [1500] -> [1.5], [2000] -> [2], [3] -> [0.003]. *)
@@ -196,7 +208,7 @@ let emit_async_ ~ph ~pid ~tid ~name ~trace_id ~ts_ns ~args buf : unit =
   raw_string buf {|{"pid":|};
   add_int buf pid;
   raw_string buf {|,"cat":"trace","id":|};
-  add_int64 buf trace_id;
+  add_hex_id buf trace_id;
   raw_string buf {|,"tid":|};
   add_int buf tid;
   raw_string buf {|,"ts":|};
